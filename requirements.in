@@ -1,0 +1,13 @@
+flask
+elasticsearch<8
+transformers
+torch
+spacy
+opencv-python-headless
+pytesseract
+requests
+numpy
+SpeechRecognition
+pandas
+tqdm
+uwsgi

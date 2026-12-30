@@ -8,7 +8,7 @@ from spacy.lang.en import English
 es = Elasticsearch(hosts= [ES_HOST])
 #model_instance = FakeNewsDetector("finetuned_BERT_epoch_5.pt")
 nlp = English()
-nlp.add_pipe(nlp.create_pipe('sentencizer'))
+nlp.add_pipe('sentencizer')
 MAX_LEN = 512
 
 
@@ -19,7 +19,7 @@ def solve_window(model_instance, claim : str, justification : str):
 
 def make_windows(text : str):
     doc = nlp(text)
-    sentences = [sent.string.strip() for sent in doc.sents]
+    sentences = [sent.text.strip() for sent in doc.sents]
     total_sents = len(sentences)
 
     # Checking if any sentence has a length > MAX_LENGTH if it has then truncate the sentence 
