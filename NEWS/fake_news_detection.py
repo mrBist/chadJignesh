@@ -13,7 +13,7 @@ class FakeNewsDetector():
         # self.model = torch.load(model_path, map_location='cpu')
         self.model = BERTModel()
         print("loading model")
-        self.model.load_state_dict(torch.load(model_path, map_location=torch.device('cpu')))
+        self.model.load_state_dict(torch.load(model_path, map_location=torch.device('cpu'), weights_only=True))
         print("model loaded")
         self.tokenizer = BertTokenizer.from_pretrained('sentence-transformers/bert-base-nli-cls-token'
                                             ) 
@@ -28,7 +28,7 @@ class FakeNewsDetector():
         #print("reference: ", reference)
         
         #encode batch of sentences
-        encoded_data = self.tokenizer.encode_plus(
+        encoded_data = self.tokenizer(
             reference,
             claim,
             add_special_tokens=True,   
@@ -75,6 +75,6 @@ class BERTModel(nn.Module):
     self.out = nn.Linear(768,self.num_classes)
   
   def forward(self,ids,mask,token_type_ids):
-    _, o2 = self.bert(ids, attention_mask=mask,token_type_ids=token_type_ids)
+    o2 = self.bert(ids, attention_mask=mask,token_type_ids=token_type_ids).pooler_output
     bo = self.dropout(o2)
     return self.out(bo)

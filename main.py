@@ -4,8 +4,11 @@ from flask import Flask
 
 import os
 import re
+import socket
+import ipaddress
+import tempfile
+import urllib.parse
 import cv2
-import urllib.request
 import pytesseract
 import numpy as np
 import traceback
@@ -16,6 +19,8 @@ from NEWS.solver import Solver
 
 # App definition
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
 # run_with_ngrok(app)
 model_path = 'finetuned_BERT_epoch_5.pt' 
 fake_news_detector = FakeNewsDetector(model_path=model_path)
@@ -29,9 +34,8 @@ def predict_text():
         return  get_predicted_stance(claim=claim)     
     except Exception as e:
         print("error: ", e)
-        return jsonify({
-            "trace": traceback.format_exc()
-            })
+        traceback.print_exc()
+        return jsonify({"error": "could not process the request"}), 400
 
 
 @app.route('/predict-image', methods=['POST'])
@@ -40,8 +44,7 @@ def predict_image():
         print(request.form)
         file = request.form['file']
         #file = request.json['file']
-        resp = urllib.request.urlopen(file)
-        img = np.asarray(bytearray(resp.read()), dtype="uint8")
+        img = np.asarray(bytearray(fetch(file)), dtype="uint8")
         #img = np.fromfile(file, np.uint8)
         img = cv2.imdecode(img, cv2.IMREAD_COLOR)
         img = process_image(img)
@@ -50,29 +53,47 @@ def predict_image():
         return  get_predicted_stance(claim=claim)
     except Exception as e:
         print("error: ", e)
-        return jsonify({
-            "trace": traceback.format_exc()
-            })
+        traceback.print_exc()
+        return jsonify({"error": "could not process the request"}), 400
 
 @app.route('/predict-audio', methods=['POST'])
 def predict_audio():
     try:
         print(request.form)
         file = request.form['file']
-        download(url, './speech.wav')
-        claim = transcribe(audio_path)
+        with tempfile.NamedTemporaryFile(suffix='.wav') as audio:
+            audio.write(fetch(file))
+            audio.flush()
+            claim = transcribe(audio.name)
         print(claim)
         return get_predicted_stance(claim=claim)
     except Exception as e:
         print("error: ", e)
-        return jsonify({
-            "trace": traceback.format_exc()
-            })
+        traceback.print_exc()
+        return jsonify({"error": "could not process the request"}), 400
 
-def download(url, path):
-    response = requests.get(url)     
-    with open(path, 'wb') as file:   
-        file.write(response.content) 
+def check_url(url):
+    """Reject anything but http(s) URLs that resolve to public addresses."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        raise ValueError("only http and https URLs are allowed")
+    for info in socket.getaddrinfo(parts.hostname, None):
+        if not ipaddress.ip_address(info[4][0].split('%')[0]).is_global:
+            raise ValueError("URL resolves to a non-public address")
+
+def fetch(url):
+    """Download a user-supplied URL with SSRF and size limits."""
+    check_url(url)
+    # redirects are refused so they cannot lead to an internal address
+    with requests.get(url, stream=True, timeout=10, allow_redirects=False) as response:
+        if response.status_code != 200:
+            raise ValueError("download failed")
+        data = bytearray()
+        for chunk in response.iter_content(64 * 1024):
+            data.extend(chunk)
+            if len(data) > MAX_DOWNLOAD_BYTES:
+                raise ValueError("file too large")
+        return bytes(data)
 
 def transcribe(path):
     r = sr.Recognizer()
@@ -150,11 +171,10 @@ def get_predicted_stance(claim):
         })
     except Exception as e:
         print("error: ", e)
-        return jsonify({
-           "trace": traceback.format_exc()
-           })
+        traceback.print_exc()
+        return jsonify({"error": "could not process the request"}), 500
 
 
 if __name__ == "__main__":
-   app.run('0.0.0.0', os.environ.get('PORT', 5000), debug=True)
+   app.run('0.0.0.0', int(os.environ.get('PORT', 5000)))
     # app.run()
